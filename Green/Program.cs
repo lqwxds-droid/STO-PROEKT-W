@@ -148,9 +148,9 @@ using (var scope = app.Services.CreateScope())
             Console.WriteLine($"  ⚠️ WAL initialization warning: {ex.Message}");
         }
 
-        // Основной тест: быстрое подключение к БД (5 сек timeout)
+        // Основной тест: быстрое подключение к БД (10 сек timeout - более щедро для Timeweb)
         Console.WriteLine("  > Creating CancellationTokenSource for connection test...");
-        using (var testCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        using (var testCts = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
         {
             Console.WriteLine("  > Calling CanConnectAsync...");
             var canConnect = await dbContext.Database.CanConnectAsync(testCts.Token);
@@ -166,11 +166,11 @@ using (var scope = app.Services.CreateScope())
         // Выполнение миграций
         Console.WriteLine("🔄 Performing database migrations...");
 
-        // Добавляем timeout для миграций (15 секунд максимум)
+        // Добавляем timeout для миграций (30 секунд максимум - для Timeweb может быть медленнее)
         Console.WriteLine("  > Creating CancellationTokenSource for migrations...");
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
         {
-            Console.WriteLine("⏳ Starting migrations with 15s timeout...");
+            Console.WriteLine("⏳ Starting migrations with 30s timeout...");
             Console.WriteLine("  > Calling MigrateAsync...");
             var migrationTask = dbContext.Database.MigrateAsync(cts.Token);
             Console.WriteLine("  > MigrateAsync called, awaiting task...");
@@ -183,13 +183,17 @@ using (var scope = app.Services.CreateScope())
     catch (OperationCanceledException ex)
     {
         Console.WriteLine($"⚠️ DATABASE MIGRATION TIMEOUT: {ex.Message}");
-        throw new TimeoutException("Database migration took too long. Check database file permissions and SQLite file system access.", ex);
+        Console.WriteLine("   Database migration took too long for Timeweb timeout.");
+        Console.WriteLine("   WARNING: Database may be incomplete. Next startup will retry migrations.");
+        // Не выбрасываем - продолжаем, приложение должно запуститься
     }
     catch (Exception ex)
     {
         Console.WriteLine($"❌ DATABASE ERROR: {ex.Message}");
         Console.WriteLine($"   Full exception: {ex}");
-        throw;
+        // Важно: при ошибке миграций НЕ падаем, приложение должно запуститься
+        Console.WriteLine("   WARNING: Database initialization failed. Application will continue.");
+        Console.WriteLine("   Some features may not work until database is properly initialized.");
     }
 }
 
@@ -205,10 +209,10 @@ try
     {
         var services = scope.ServiceProvider;
 
-        // Timeout 30 секунд для seed (если еще не создано)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        // Timeout 60 секунд для seed (может быть долго на первый запуск)
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
         {
-            Console.WriteLine("⏳ Starting seed with 30s timeout...");
+            Console.WriteLine("⏳ Starting seed with 60s timeout...");
             var seedTask = DbInitializer.SeedAsync(services, builder.Configuration, cts.Token);
             await seedTask;
         }
@@ -226,7 +230,8 @@ catch (Exception ex)
 {
     Console.WriteLine($"❌ SEED INITIALIZATION ERROR: {ex.Message}");
     Console.WriteLine($"   Stack trace: {ex.StackTrace}");
-    throw;
+    // Важно: не падаем при ошибке seed, приложение должно запуститься
+    Console.WriteLine("   WARNING: Continuing despite seed error - database may be incomplete");
 }
 
 // ==========================================
