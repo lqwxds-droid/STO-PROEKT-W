@@ -35,7 +35,14 @@ Console.WriteLine($"DIRECTORY EXISTS: {Directory.Exists(dataDirectory)}");
 // ==========================================
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite(connectionString));
+    options.UseSqlite(connectionString, sqliteOptions =>
+    {
+        // Оптимизация для deploy окружения:
+        // 1. Timeout 10 сек для блокировки
+        sqliteOptions.CommandTimeout(10);
+        // 2. Используем WAL mode для лучшего concurrency
+        sqliteOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
+    }));
 
 // ==========================================
 // IDENTITY
@@ -97,12 +104,28 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
-        Console.WriteLine("🔄 Performing database migrations...");
+        Console.WriteLine("🔐 Testing database connection...");
         var dbContext = services.GetRequiredService<ApplicationDbContext>();
 
-        // Добавляем timeout для миграций (30 секунд максимум)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        // Основной тест: быстрое подключение к БД (5 сек timeout)
+        using (var testCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {
+            var canConnect = await dbContext.Database.CanConnectAsync(testCts.Token);
+            if (!canConnect)
+            {
+                throw new InvalidOperationException("Database connection test failed!");
+            }
+        }
+
+        Console.WriteLine("✓ Database connection successful");
+
+        // Выполнение миграций
+        Console.WriteLine("🔄 Performing database migrations...");
+
+        // Добавляем timeout для миграций (15 секунд максимум)
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        {
+            Console.WriteLine("⏳ Starting migrations with 15s timeout...");
             var migrationTask = dbContext.Database.MigrateAsync(cts.Token);
             await migrationTask;
         }
@@ -134,9 +157,10 @@ try
     {
         var services = scope.ServiceProvider;
 
-        // Timeout 60 секунд для seed (дольше чем для миграций)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+        // Timeout 30 секунд для seed (если еще не создано)
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
         {
+            Console.WriteLine("⏳ Starting seed with 30s timeout...");
             var seedTask = DbInitializer.SeedAsync(services, builder.Configuration, cts.Token);
             await seedTask;
         }

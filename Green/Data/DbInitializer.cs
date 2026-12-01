@@ -15,6 +15,16 @@ public static class DbInitializer
 
         Console.WriteLine("📋 Starting database seed initialization...");
 
+        // БЫСТРАЯ ПРОВЕРКА: если админ уже есть - выход (значит seed уже был выполнен)
+        Console.WriteLine("⏳ Quick check: is admin already created?");
+        cancellationToken.ThrowIfCancellationRequested();
+        var adminExists = await userManager.FindByEmailAsync("admin@green.com") != null;
+        if (adminExists)
+        {
+            Console.WriteLine("✓ Admin exists - seed already completed, skipping...");
+            return;
+        }
+
         try
         {
             // Создание ролей
@@ -22,8 +32,10 @@ public static class DbInitializer
             foreach (var role in roles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Console.WriteLine($"  ⏳ Checking role: {role}...");
                 if (!await roleManager.RoleExistsAsync(role))
                 {
+                    Console.WriteLine($"  ⏳ Creating role: {role}...");
                     var result = await roleManager.CreateAsync(new IdentityRole(role));
                     if (!result.Succeeded)
                     {
@@ -51,9 +63,11 @@ public static class DbInitializer
             foreach (var seedUser in seedUsers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Console.WriteLine($"  ⏳ Processing user: {seedUser.Email}...");
                 var existingUser = await userManager.FindByEmailAsync(seedUser.Email);
                 if (existingUser == null)
                 {
+                    Console.WriteLine($"    ⏳ Creating user: {seedUser.Email}...");
                     var user = new ApplicationUser
                     {
                         UserName = seedUser.Email,
@@ -70,6 +84,7 @@ public static class DbInitializer
                     }
 
                     // Назначение роли
+                    Console.WriteLine($"    ⏳ Assigning role: {seedUser.Role}...");
                     result = await userManager.AddToRoleAsync(user, seedUser.Role);
                     if (!result.Succeeded)
                     {
@@ -86,7 +101,9 @@ public static class DbInitializer
 
             // Заполнение базового каталога услуг
             cancellationToken.ThrowIfCancellationRequested();
-            if (!await context.ServiceCatalogs.AnyAsync(cancellationToken))
+            Console.WriteLine("  ⏳ Checking service catalogs...");
+            var catalogCount = await context.ServiceCatalogs.CountAsync(cancellationToken);
+            if (catalogCount == 0)
             {
                 Console.WriteLine("  ⏳ Инициализация каталога услуг...");
                 context.ServiceCatalogs.AddRange(
