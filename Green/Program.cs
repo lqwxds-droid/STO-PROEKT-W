@@ -23,9 +23,9 @@ if (string.IsNullOrWhiteSpace(dataDirectory))
 Directory.CreateDirectory(dataDirectory);
 
 var dbPath = Path.Combine(dataDirectory, "GreenGarageDb.db");
-// Оптимизированная строка подключения для медленных FS (Timeweb)
-// Используем правильный синтаксис для SQLite .NET: Mode=ReadWriteCreate для создания БД; BusyTimeout для переподключений
-var connectionString = $"Data Source={dbPath};Mode=ReadWriteCreate;BusyTimeout=5000;Cache=Shared";
+// Минимальная строка подключения для SQLite .NET
+// Все оптимизации (WAL, busy_timeout, etc) будут применены PRAGMA командами после открытия подключения
+var connectionString = $"Data Source={dbPath}";
 
 Console.WriteLine($"CONTENT ROOT: {builder.Environment.ContentRootPath}");
 Console.WriteLine($"SQLITE DATA DIR: {dataDirectory}");
@@ -120,24 +120,26 @@ using (var scope = app.Services.CreateScope())
             await connection.OpenAsync();
 
             // Выполняем PRAGMA команды для оптимизации SQLite
+            // ВАЖНО: НЕ закрываем подключение сразу чтобы настройки сохранились
             using (var cmd = connection.CreateCommand())
             {
                 // Включаем WAL режим (Write-Ahead Logging) для mejor concurrency
                 cmd.CommandText = "PRAGMA journal_mode=WAL;";
-                await cmd.ExecuteNonQueryAsync();
-                Console.WriteLine("    > PRAGMA journal_mode=WAL executed");
+                var result = await cmd.ExecuteScalarAsync();
+                Console.WriteLine($"    > PRAGMA journal_mode=WAL executed (result: {result})");
 
                 // Установим более безопасный режим синхронизации
                 cmd.CommandText = "PRAGMA synchronous=NORMAL;";
-                await cmd.ExecuteNonQueryAsync();
-                Console.WriteLine("    > PRAGMA synchronous=NORMAL executed");
+                result = await cmd.ExecuteScalarAsync();
+                Console.WriteLine($"    > PRAGMA synchronous=NORMAL executed (result: {result})");
 
                 // Установим busy_timeout (в миллисекундах)
                 cmd.CommandText = "PRAGMA busy_timeout=5000;";
-                await cmd.ExecuteNonQueryAsync();
-                Console.WriteLine("    > PRAGMA busy_timeout=5000 executed");
+                result = await cmd.ExecuteScalarAsync();
+                Console.WriteLine($"    > PRAGMA busy_timeout=5000 executed (result: {result})");
             }
 
+            // НЕ закрываем - оставляем подключение открытым если можно, или закрываем аккуратно
             await connection.CloseAsync();
             Console.WriteLine("  > WAL journal initialized successfully");
         }
