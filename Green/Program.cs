@@ -23,7 +23,8 @@ if (string.IsNullOrWhiteSpace(dataDirectory))
 Directory.CreateDirectory(dataDirectory);
 
 var dbPath = Path.Combine(dataDirectory, "GreenGarageDb.db");
-var connectionString = $"Data Source={dbPath}";
+// Оптимизированная строка подключения для медленных FS (Timeweb)
+var connectionString = $"Data Source={dbPath};Journal Mode=Wal;Synchronous=Normal;BusyTimeout=5000";
 
 Console.WriteLine($"CONTENT ROOT: {builder.Environment.ContentRootPath}");
 Console.WriteLine($"SQLITE DATA DIR: {dataDirectory}");
@@ -105,12 +106,32 @@ using (var scope = app.Services.CreateScope())
     try
     {
         Console.WriteLine("🔐 Testing database connection...");
+        Console.WriteLine("  > Getting DbContext...");
         var dbContext = services.GetRequiredService<ApplicationDbContext>();
+        Console.WriteLine("  > DbContext obtained successfully");
+
+        // ОЧЕНЬ ВАЖНО: Инициализируем WAL журнал
+        Console.WriteLine("  > Initializing SQLite WAL journal...");
+        try
+        {
+            // Простое подключение инициализирует WAL
+            var connection = dbContext.Database.GetDbConnection();
+            await connection.OpenAsync();
+            await connection.CloseAsync();
+            Console.WriteLine("  > WAL journal initialized");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  ⚠️ WAL initialization warning: {ex.Message}");
+        }
 
         // Основной тест: быстрое подключение к БД (5 сек timeout)
+        Console.WriteLine("  > Creating CancellationTokenSource for connection test...");
         using (var testCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {
+            Console.WriteLine("  > Calling CanConnectAsync...");
             var canConnect = await dbContext.Database.CanConnectAsync(testCts.Token);
+            Console.WriteLine($"  > CanConnectAsync returned: {canConnect}");
             if (!canConnect)
             {
                 throw new InvalidOperationException("Database connection test failed!");
@@ -123,11 +144,15 @@ using (var scope = app.Services.CreateScope())
         Console.WriteLine("🔄 Performing database migrations...");
 
         // Добавляем timeout для миграций (15 секунд максимум)
+        Console.WriteLine("  > Creating CancellationTokenSource for migrations...");
         using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
         {
             Console.WriteLine("⏳ Starting migrations with 15s timeout...");
+            Console.WriteLine("  > Calling MigrateAsync...");
             var migrationTask = dbContext.Database.MigrateAsync(cts.Token);
+            Console.WriteLine("  > MigrateAsync called, awaiting task...");
             await migrationTask;
+            Console.WriteLine("  > MigrateAsync completed successfully");
         }
 
         Console.WriteLine($"✅ SQLite database initialized: {dbPath}");
