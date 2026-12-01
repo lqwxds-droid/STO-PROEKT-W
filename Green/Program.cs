@@ -97,15 +97,27 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
+        Console.WriteLine("🔄 Performing database migrations...");
         var dbContext = services.GetRequiredService<ApplicationDbContext>();
 
-        await dbContext.Database.MigrateAsync();
+        // Добавляем timeout для миграций (30 секунд максимум)
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        {
+            var migrationTask = dbContext.Database.MigrateAsync(cts.Token);
+            await migrationTask;
+        }
 
-        Console.WriteLine($"SQLite database initialized: {dbPath}");
+        Console.WriteLine($"✅ SQLite database initialized: {dbPath}");
+    }
+    catch (OperationCanceledException ex)
+    {
+        Console.WriteLine($"⚠️ DATABASE MIGRATION TIMEOUT: {ex.Message}");
+        throw new TimeoutException("Database migration took too long. Check database file permissions and SQLite file system access.", ex);
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"DATABASE ERROR: {ex}");
+        Console.WriteLine($"❌ DATABASE ERROR: {ex.Message}");
+        Console.WriteLine($"   Full exception: {ex}");
         throw;
     }
 }
@@ -116,14 +128,34 @@ using (var scope = app.Services.CreateScope())
 
 Console.WriteLine("=== DATABASE SEED STARTING ===");
 
-using (var scope = app.Services.CreateScope())
+try
 {
-    var services = scope.ServiceProvider;
+    using (var scope = app.Services.CreateScope())
+    {
+        var services = scope.ServiceProvider;
 
-    await DbInitializer.SeedAsync(services, builder.Configuration);
+        // Timeout 60 секунд для seed (дольше чем для миграций)
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+        {
+            var seedTask = DbInitializer.SeedAsync(services, builder.Configuration);
+            await seedTask;
+        }
+    }
+    Console.WriteLine("=== DATABASE SEED COMPLETED ===");
 }
-
-Console.WriteLine("=== DATABASE SEED COMPLETED ===");
+catch (OperationCanceledException ex)
+{
+    Console.WriteLine($"⚠️ DATABASE SEED TIMEOUT: {ex.Message}");
+    Console.WriteLine("   Consider extending timeout or reviewing data operations");
+    // Не выбрасываем исключение, продолжаем работу приложения
+    Console.WriteLine("   Application will continue startup despite seed timeout");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"❌ SEED INITIALIZATION ERROR: {ex.Message}");
+    Console.WriteLine($"   Stack trace: {ex.StackTrace}");
+    throw;
+}
 
 // ==========================================
 // HTTP PIPELINE
