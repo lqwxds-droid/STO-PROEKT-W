@@ -24,7 +24,8 @@ Directory.CreateDirectory(dataDirectory);
 
 var dbPath = Path.Combine(dataDirectory, "GreenGarageDb.db");
 // Оптимизированная строка подключения для медленных FS (Timeweb)
-var connectionString = $"Data Source={dbPath};Journal Mode=Wal;Synchronous=Normal;BusyTimeout=5000";
+// Используем правильный синтаксис для SQLite .NET: Mode=ReadWriteCreate для создания БД; BusyTimeout для переподключений
+var connectionString = $"Data Source={dbPath};Mode=ReadWriteCreate;BusyTimeout=5000;Cache=Shared";
 
 Console.WriteLine($"CONTENT ROOT: {builder.Environment.ContentRootPath}");
 Console.WriteLine($"SQLITE DATA DIR: {dataDirectory}");
@@ -114,11 +115,31 @@ using (var scope = app.Services.CreateScope())
         Console.WriteLine("  > Initializing SQLite WAL journal...");
         try
         {
-            // Простое подключение инициализирует WAL
+            // Откроем БД и включим WAL режим через PRAGMA команды
             var connection = dbContext.Database.GetDbConnection();
             await connection.OpenAsync();
+
+            // Выполняем PRAGMA команды для оптимизации SQLite
+            using (var cmd = connection.CreateCommand())
+            {
+                // Включаем WAL режим (Write-Ahead Logging) для mejor concurrency
+                cmd.CommandText = "PRAGMA journal_mode=WAL;";
+                await cmd.ExecuteNonQueryAsync();
+                Console.WriteLine("    > PRAGMA journal_mode=WAL executed");
+
+                // Установим более безопасный режим синхронизации
+                cmd.CommandText = "PRAGMA synchronous=NORMAL;";
+                await cmd.ExecuteNonQueryAsync();
+                Console.WriteLine("    > PRAGMA synchronous=NORMAL executed");
+
+                // Установим busy_timeout (в миллисекундах)
+                cmd.CommandText = "PRAGMA busy_timeout=5000;";
+                await cmd.ExecuteNonQueryAsync();
+                Console.WriteLine("    > PRAGMA busy_timeout=5000 executed");
+            }
+
             await connection.CloseAsync();
-            Console.WriteLine("  > WAL journal initialized");
+            Console.WriteLine("  > WAL journal initialized successfully");
         }
         catch (Exception ex)
         {
