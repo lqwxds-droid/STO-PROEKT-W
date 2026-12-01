@@ -137,7 +137,7 @@ try
         // Timeout 60 секунд для seed (дольше чем для миграций)
         using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
         {
-            var seedTask = DbInitializer.SeedAsync(services, builder.Configuration);
+            var seedTask = DbInitializer.SeedAsync(services, builder.Configuration, cts.Token);
             await seedTask;
         }
     }

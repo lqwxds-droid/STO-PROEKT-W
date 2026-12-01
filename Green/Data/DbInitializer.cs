@@ -6,7 +6,7 @@ namespace Green.Data;
 
 public static class DbInitializer
 {
-    public static async Task SeedAsync(IServiceProvider serviceProvider, IConfiguration configuration)
+    public static async Task SeedAsync(IServiceProvider serviceProvider, IConfiguration configuration, CancellationToken cancellationToken = default)
     {
         using var scope = serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -21,6 +21,7 @@ public static class DbInitializer
             string[] roles = ["Admin", "Employee", "Client"];
             foreach (var role in roles)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!await roleManager.RoleExistsAsync(role))
                 {
                     var result = await roleManager.CreateAsync(new IdentityRole(role));
@@ -49,6 +50,7 @@ public static class DbInitializer
 
             foreach (var seedUser in seedUsers)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var existingUser = await userManager.FindByEmailAsync(seedUser.Email);
                 if (existingUser == null)
                 {
@@ -83,7 +85,8 @@ public static class DbInitializer
             }
 
             // Заполнение базового каталога услуг
-            if (!await context.ServiceCatalogs.AnyAsync())
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await context.ServiceCatalogs.AnyAsync(cancellationToken))
             {
                 Console.WriteLine("  ⏳ Инициализация каталога услуг...");
                 context.ServiceCatalogs.AddRange(
@@ -93,7 +96,7 @@ public static class DbInitializer
                     new ServiceCatalog { Name = "Заправка и диагностика кондиционера", Description = "Проверка герметичности и заправка фреоном", Price = 3000 }
                 );
 
-                await context.SaveChangesAsync();
+                await context.SaveChangesAsync(cancellationToken);
                 Console.WriteLine("  ✓ Услуги платного каталога добавлены");
             }
 
@@ -107,9 +110,10 @@ public static class DbInitializer
             };
 
             var basicServiceNames = basicServices.Select(service => service.Name).ToArray();
+            cancellationToken.ThrowIfCancellationRequested();
             var existingBasicServices = await context.ServiceCatalogs
                 .Where(service => basicServiceNames.Contains(service.Name))
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             var missingBasicServices = new List<ServiceCatalog>();
             foreach (var basicService in basicServices)
             {
@@ -123,7 +127,7 @@ public static class DbInitializer
             if (missingBasicServices.Count > 0)
             {
                 context.ServiceCatalogs.AddRange(missingBasicServices);
-                await context.SaveChangesAsync();
+                await context.SaveChangesAsync(cancellationToken);
                 Console.WriteLine($"  ✓ {missingBasicServices.Count} базовых услуг добавлено");
             }
 
