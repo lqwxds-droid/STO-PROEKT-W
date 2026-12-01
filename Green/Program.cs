@@ -7,12 +7,9 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // ==========================================
-// SQLITE — настройка базы данных
+// SQLITE
 // ==========================================
 
-// Путь к папке базы данных.
-// На Timeweb можно задать постоянную папку
-// через переменную окружения SQLITE_DATA_DIR.
 var dataDirectory = Environment.GetEnvironmentVariable("SQLITE_DATA_DIR");
 
 if (string.IsNullOrWhiteSpace(dataDirectory))
@@ -23,25 +20,25 @@ if (string.IsNullOrWhiteSpace(dataDirectory))
     );
 }
 
-// Создаём папку ДО подключения SQLite
 Directory.CreateDirectory(dataDirectory);
 
-// Полный путь к файлу базы
 var dbPath = Path.Combine(dataDirectory, "GreenGarageDb.db");
+var connectionString = $"Data Source={dbPath}";
+
 Console.WriteLine($"CONTENT ROOT: {builder.Environment.ContentRootPath}");
 Console.WriteLine($"SQLITE DATA DIR: {dataDirectory}");
 Console.WriteLine($"SQLITE FULL PATH: {dbPath}");
 Console.WriteLine($"DIRECTORY EXISTS: {Directory.Exists(dataDirectory)}");
-Console.WriteLine($"DIRECTORY WRITABLE: {CanWriteToDirectory(dataDirectory)}");
-// Строка подключения
-var connectionString = $"Data Source={dbPath}";
 
-// Регистрируем EF Core
+// ==========================================
+// DATABASE
+// ==========================================
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlite(connectionString));
 
 // ==========================================
-// ASP.NET IDENTITY
+// IDENTITY
 // ==========================================
 
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
@@ -67,26 +64,31 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 // ==========================================
-// MVC И RAZOR PAGES
+// MVC
 // ==========================================
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddRazorPages();
 
-// HTTPS
-builder.Services.AddHttpsRedirection(options =>
-{
-    options.HttpsPort = 7092;
-});
+// ==========================================
+// APPLICATION
+// ==========================================
 
-// ==========================================
-// СОЗДАНИЕ ПРИЛОЖЕНИЯ
-// ==========================================
+// Порт должен поступать от платформы через ASPNETCORE_URLS.
+// Если переменная не задана, используем стандартный HTTP-порт.
+var urls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
+
+if (string.IsNullOrWhiteSpace(urls))
+{
+    builder.WebHost.UseUrls("http://0.0.0.0:8080");
+}
 
 var app = builder.Build();
+
 Console.WriteLine("=== APPLICATION BUILT ===");
+
 // ==========================================
-// АВТОМАТИЧЕСКИЕ МИГРАЦИИ
+// MIGRATIONS
 // ==========================================
 
 using (var scope = app.Services.CreateScope())
@@ -99,20 +101,20 @@ using (var scope = app.Services.CreateScope())
 
         await dbContext.Database.MigrateAsync();
 
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogInformation("SQLite database initialized: {DatabasePath}", dbPath);
+        Console.WriteLine($"SQLite database initialized: {dbPath}");
     }
     catch (Exception ex)
     {
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "Ошибка при применении миграций БД");
+        Console.WriteLine($"DATABASE ERROR: {ex}");
         throw;
     }
 }
 
 // ==========================================
-// ЗАПОЛНЕНИЕ БАЗЫ ДАННЫХ
+// SEED
 // ==========================================
+
+Console.WriteLine("=== DATABASE SEED STARTING ===");
 
 using (var scope = app.Services.CreateScope())
 {
@@ -120,6 +122,8 @@ using (var scope = app.Services.CreateScope())
 
     await DbInitializer.SeedAsync(services, builder.Configuration);
 }
+
+Console.WriteLine("=== DATABASE SEED COMPLETED ===");
 
 // ==========================================
 // HTTP PIPELINE
@@ -131,7 +135,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// Не перенаправляем HTTP на локальный HTTPS-порт.
+// HTTPS обычно завершается на стороне платформы.
 app.UseStaticFiles();
 
 app.UseRouting();
@@ -144,19 +149,7 @@ app.MapControllerRoute(
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.MapRazorPages();
-static bool CanWriteToDirectory(string path)
-{
-    try
-    {
-        var testFile = Path.Combine(path, "write_test.tmp");
-        File.WriteAllText(testFile, "test");
-        File.Delete(testFile);
-        return true;
-    }
-    catch
-    {
-        return false;
-    }
-}
+
 Console.WriteLine("=== APPLICATION STARTING ===");
+
 app.Run();
